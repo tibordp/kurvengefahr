@@ -4,6 +4,7 @@
 // runs through the native copy/cut/paste events (App's `useSystemClipboard`, the only place with
 // synchronous clipboard access); the palette/menu buttons use the async Clipboard API helpers here.
 import { useDoc, subtreeElements } from './document'
+import { useDocuments } from './documents'
 import { sanitizeElements } from './persistence/schema'
 import type { DocElement } from '../core/types'
 
@@ -42,10 +43,21 @@ export async function copySelectionToClipboard(): Promise<void> {
 }
 
 export async function cutSelectionToClipboard(): Promise<void> {
+  const { activeId } = useDocuments.getState()
+  const { elements, selectedIds } = useDoc.getState()
   const data = serializeSelection()
   if (!data) return
-  await navigator.clipboard.writeText(data).catch(() => {})
-  useDoc.getState().removeSelected()
+  try {
+    await navigator.clipboard.writeText(data)
+  } catch {
+    return // Clipboard access denied or unavailable. Keep the original elements.
+  }
+
+  // Permission prompts can defer the write while the user edits or switches documents.
+  const current = useDoc.getState()
+  if (useDocuments.getState().activeId !== activeId) return
+  if (current.elements !== elements || current.selectedIds !== selectedIds) return
+  current.removeSelected()
 }
 
 export async function pasteFromClipboard(): Promise<void> {
